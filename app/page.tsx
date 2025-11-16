@@ -2,6 +2,10 @@
 "use client"; // make this a client component
 
 import { useMemo, useState } from "react";
+import SummaryCards from "./components/SummaryCards"; // NEW
+import Filters from "./components/Filters"; // NEW
+import TransactionForm from "./components/TransactionForm"; // NEW
+import TransactionList from "./components/TransactionList"; // NEW
 
 // Replace Expense with Transaction (supports income/expense)
 type Transaction = {
@@ -164,171 +168,40 @@ export default function Home() {
           Track income and expenses with filters, add new items, and see a quick summary.
         </p>
 
-        {/* Summary */}
-        <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-4">
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="text-zinc-500 dark:text-zinc-400">Total Income</div>
-            <div className="mt-1 text-2xl font-bold text-green-600 dark:text-green-400">₹{totalIncome.toFixed(2)}</div>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="text-zinc-500 dark:text-zinc-400">Total Outcome</div>
-            <div className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">₹{totalOutcome.toFixed(2)}</div>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="text-zinc-500 dark:text-zinc-400">Balance</div>
-            <div className="mt-1 text-2xl font-bold text-black dark:text-zinc-50">₹{balance.toFixed(2)}</div>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="text-zinc-500 dark:text-zinc-400">Usage</div>
-            <div className="mt-1 text-2xl font-bold text-black dark:text-zinc-50">{usagePercent.toFixed(0)}%</div>
-          </div>
-        </section>
+        {/* Summary (moved into component) */}
+        <SummaryCards
+          totalIncome={totalIncome}
+          totalOutcome={totalOutcome}
+          balance={balance}
+          usagePercent={usagePercent}
+        />
 
-        {/* Filters */}
-        <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Type</label>
-            <select
-              className="mt-2 w-full rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={selectedType}
-              onChange={(e) => {
-                const value = e.target.value as "All" | "income" | "expense";
-                setSelectedType(value);
-                setSelectedCategory("All"); // reset category when type changes
-              }}
-            >
-              {["All", "income", "expense"].map((t) => (
-                <option key={t} value={t}>
-                  {t[0].toUpperCase() + t.slice(1)}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Filters (moved into component) */}
+        <Filters
+          selectedType={selectedType}
+          selectedMonth={selectedMonth}
+          selectedCategory={selectedCategory}
+          monthOptions={monthOptions}
+          categoryOptions={categoryOptions}
+          onTypeChange={(val) => {
+            setSelectedType(val);
+            setSelectedCategory("All");
+          }}
+          onMonthChange={setSelectedMonth}
+          onCategoryChange={setSelectedCategory}
+        />
 
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Month</label>
-            <select
-              className="mt-2 w-full rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-            >
-              {monthOptions.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Add Transaction (moved into component) */}
+        <TransactionForm
+          incomeCategories={incomeCategories}
+          expenseCategories={expenseCategories}
+          form={form}
+          setForm={setForm}
+          onAdd={addTransaction}
+        />
 
-          <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Category</label>
-            <select
-              className="mt-2 w-full rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-            >
-              {categoryOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
-
-        {/* Add Transaction */}
-        <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">Add Transaction</h2>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-5">
-            <select
-              className="rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={form.type}
-              onChange={(e) => {
-                const nextType = e.target.value as "income" | "expense";
-                setForm((f) => ({
-                  ...f,
-                  type: nextType,
-                  category: nextType === "income" ? incomeCategories[0] : expenseCategories[0],
-                }));
-              }}
-            >
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-            </select>
-
-            <input
-              type="date"
-              className="rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={form.date}
-              onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-            />
-
-            <select
-              className="rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={form.category}
-              onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-            >
-              {(form.type === "income" ? incomeCategories : expenseCategories).map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="text"
-              placeholder="Description"
-              className="rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-            />
-
-            <div className="flex gap-2">
-              <input
-                type="number"
-                step="0.01"
-                placeholder="Amount"
-                className="w-full rounded-lg border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
-                value={form.amount}
-                onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
-              />
-              <button
-                onClick={addTransaction}
-                className="whitespace-nowrap rounded-lg bg-foreground px-4 py-2 text-sm text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
-              >
-                Add
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Transactions List */}
-        <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">Transactions</h2>
-          <ul className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
-            {filtered.length === 0 ? (
-              <li className="py-4 text-zinc-600 dark:text-zinc-400">No transactions found.</li>
-            ) : (
-              filtered.map((t) => (
-                <li key={t.id} className="flex items-center justify-between py-3">
-                  <div>
-                    <div className="text-sm font-medium text-black dark:text-zinc-50">{t.description}</div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                      {new Date(t.date).toLocaleDateString()} • {t.category} • {t.type}
-                    </div>
-                  </div>
-                  <div
-                    className={`text-sm font-semibold ${
-                      t.type === "income" ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"
-                    }`}
-                  >
-                    {t.type === "expense" ? "-" : "+"}₹{t.amount.toFixed(2)}
-                  </div>
-                </li>
-              ))
-            )}
-          </ul>
-        </section>
+        {/* Transactions List (moved into component) */}
+        <TransactionList transactions={filtered} />
       </main>
     </div>
   );
