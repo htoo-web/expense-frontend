@@ -1,16 +1,21 @@
 // ... existing code ...
 "use client"; // make this a client component
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import SummaryCards from "./components/SummaryCards"; // NEW
 import Filters from "./components/Filters"; // NEW
 import TransactionForm from "./components/TransactionForm"; // NEW
 import TransactionList from "./components/TransactionList"; // NEW
+// NEW: Clerk UI & hooks
+import { SignedIn, SignedOut, UserButton, SignInButton, SignUpButton, useAuth } from "@clerk/nextjs";
+
+// NEW: backend API helpers
+import { getTransactions, createTransaction, getCategories } from "./lib/api";
 
 // Replace Expense with Transaction (supports income/expense)
 type Transaction = {
-  id: string;
-  date: string; // ISO date (YYYY-MM-DD)
+  id: number;               // CHANGED: align with backend (Int id)
+  date: string;             // ISO date (YYYY-MM-DD)
   type: "income" | "expense";
   category: string;
   description: string;
@@ -22,16 +27,8 @@ const incomeCategories = ["Salary", "Business", "Investment", "Gift", "Other Inc
 const expenseCategories = ["Food", "Transport", "Bills", "Entertainment", "Shopping", "Health", "Other"];
 
 // Replace initialExpenses with initialTransactions (include incomes)
-const initialTransactions: Transaction[] = [
-  { id: "i1", date: "2025-10-01", type: "income", category: "Salary", description: "October Salary", amount: 2500 },
-  { id: "e1", date: "2025-10-02", type: "expense", category: "Food", description: "Groceries", amount: 42.75 },
-  { id: "e2", date: "2025-10-05", type: "expense", category: "Transport", description: "Bus pass", amount: 15.0 },
-  { id: "e3", date: "2025-10-12", type: "expense", category: "Bills", description: "Electricity bill", amount: 68.2 },
-  { id: "i2", date: "2025-11-01", type: "income", category: "Business", description: "Side project", amount: 400 },
-  { id: "e4", date: "2025-11-01", type: "expense", category: "Entertainment", description: "Movie night", amount: 12.0 },
-  { id: "e5", date: "2025-11-03", type: "expense", category: "Food", description: "Lunch out", amount: 9.5 },
-  { id: "e6", date: "2025-11-10", type: "expense", category: "Shopping", description: "Clothes", amount: 55.99 },
-];
+// const initialTransactions: Transaction[] = [ ... ]  // REMOVED: now fetched from backend
+const initialTransactions: Transaction[] = [];        // NEW: start empty, load from API
 
 // Demo types and data
 type Expense = {
@@ -61,18 +58,16 @@ const initialExpenses: Expense[] = [
   { id: "6", date: "2025-11-10", category: "Shopping", description: "Clothes", amount: 55.99 },
 ];
 
-// ... existing code ...
-
 export default function Home() {
-  // ... existing code ...
-
-  // Replace expenses state with transactions and add type filter
+  // FIX: ensure local state exists (no globalThis)
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
+  const [incomeCats, setIncomeCats] = useState<string[]>(incomeCategories);
+  const [expenseCats, setExpenseCats] = useState<string[]>(expenseCategories);
+
+  // NEW: add missing selection and form state + debug helpers
   const [selectedType, setSelectedType] = useState<"All" | "income" | "expense">("All");
   const [selectedMonth, setSelectedMonth] = useState<string>("All");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
-
-  // Extend form with type
   const [form, setForm] = useState<{
     type: "income" | "expense";
     date: string;
@@ -87,11 +82,74 @@ export default function Home() {
     amount: "",
   });
 
+  // NEW: loading/error for easier debugging
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // NEW: get Clerk token for backend calls
+  const { isSignedIn, getToken } = useAuth();
+
+  // NEW: clear token and data when signed out (avoid stale state)
+  useEffect(() => {
+    if (!isSignedIn) {
+      console.debug("[auth] signed out → clearing token and in-memory state");
+      window.localStorage.removeItem("apiToken");
+      setTransactions([]);
+      setIncomeCats(incomeCategories);
+      setExpenseCats(expenseCategories);
+      setError(null);
+    }
+  }, [isSignedIn]);
+
+  // FIX: combine token retrieval + data fetch (already present), add a small loaded banner
+  useEffect(() => {
+    let mounted = true;
+    if (!isSignedIn) return;
+
+    (async () => {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const token = await getToken({ template: "default" });
+        console.debug("[auth] token acquired?", Boolean(token));
+        if (token) window.localStorage.setItem("apiToken", token);
+
+        console.debug("[api] fetching transactions and categories…");
+        const [txs, incCats, expCats] = await Promise.all([
+          getTransactions(),
+          getCategories("income"),
+          getCategories("expense"),
+        ]);
+        if (!mounted) return;
+
+        console.debug("[api] fetched:", {
+          transactions: txs.length,
+          incomeCats: incCats.length,
+          expenseCats: expCats.length,
+        });
+
+        setTransactions(txs);
+        if (incCats.length) setIncomeCats(incCats);
+        if (expCats.length) setExpenseCats(expCats);
+      } catch (err: any) {
+        console.error("Failed to load backend data:", err);
+        setError(err?.message ?? String(err));
+      } finally {
+        if (mounted) setIsLoading(false);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [isSignedIn, getToken]);
+
   // Helpers
   const formatMonthYear = (isoDate: string) =>
     new Date(isoDate).toLocaleString("default", { month: "long", year: "numeric" });
 
-  // Month options from transactions
+  // FIX: use local transactions state instead of globalThis
   const monthOptions = useMemo(() => {
     const set = new Set<string>();
     transactions.forEach((t) => set.add(formatMonthYear(t.date)));
@@ -100,11 +158,11 @@ export default function Home() {
 
   // Category options depend on selected type
   const categoryOptions = useMemo(() => {
-    if (selectedType === "income") return ["All", ...incomeCategories];
-    if (selectedType === "expense") return ["All", ...expenseCategories];
-    const all = Array.from(new Set([...incomeCategories, ...expenseCategories]));
+    if (selectedType === "income") return ["All", ...incomeCats];
+    if (selectedType === "expense") return ["All", ...expenseCats];
+    const all = Array.from(new Set([...incomeCats, ...expenseCats]));
     return ["All", ...all];
-  }, [selectedType]);
+  }, [selectedType, incomeCats, expenseCats]);
 
   // Filtered list
   const filtered = useMemo(() => {
@@ -131,28 +189,37 @@ export default function Home() {
     [totalIncome, totalOutcome]
   );
 
-  // Add transaction (income or expense)
-  const addTransaction = () => {
+  // Add transaction (income or expense) — NEW: persist to backend
+  const addTransaction = async () => {
     const amountNum = parseFloat(form.amount);
-    if (!form.date || !form.description || isNaN(amountNum)) return;
+    if (!form.date || !form.description || isNaN(amountNum)) {
+      console.debug("[form] invalid input", form);
+      return;
+    }
 
-    setTransactions((prev) => [
-      ...prev,
-      {
-        id: `${Date.now()}`,
-        date: form.date,
+    try {
+      console.debug("[api] creating transaction…");
+      const created = await createTransaction({
         type: form.type,
+        date: form.date,
         category: form.category,
         description: form.description,
         amount: amountNum,
-      },
-    ]);
+      });
+      console.debug("[api] created:", created);
+      // Append created item to local state
+      setTransactions((prev) => [...prev, created]);
+    } catch (err: any) {
+      console.error("Failed to create transaction:", err);
+      setError(err?.message ?? String(err));
+      return;
+    }
 
     // Reset form to expense by default
     setForm({
       type: "expense",
       date: "",
-      category: expenseCategories[0],
+      category: expenseCats[0] ?? expenseCategories[0],
       description: "",
       amount: "",
     });
@@ -160,6 +227,17 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-zinc-50 font-sans dark:bg-black">
+      {/* NEW: top-right auth controls */}
+      <div className="mx-auto max-w-4xl p-6 sm:p-10 flex justify-end gap-3">
+        <SignedIn>
+          <UserButton afterSignOutUrl="/" />
+        </SignedIn>
+        <SignedOut>
+          <SignInButton mode="modal" />
+          <SignUpButton mode="modal" />
+        </SignedOut>
+      </div>
+
       <main className="mx-auto max-w-4xl p-6 sm:p-10">
         <h1 className="text-3xl font-semibold tracking-tight text-black dark:text-zinc-50">
           Expense Tracker
@@ -168,42 +246,72 @@ export default function Home() {
           Track income and expenses with filters, add new items, and see a quick summary.
         </p>
 
-        {/* Summary (moved into component) */}
-        <SummaryCards
-          totalIncome={totalIncome}
-          totalOutcome={totalOutcome}
-          balance={balance}
-          usagePercent={usagePercent}
-        />
+        {/* NEW: show app only when signed in; otherwise a prompt */}
+        <SignedOut>
+          <div className="mt-6 rounded-lg border p-6 text-center">
+            <p className="mb-4 text-zinc-700 dark:text-zinc-300">Please sign in to continue.</p>
+            <div className="flex justify-center gap-3">
+              <SignInButton />
+              <SignUpButton />
+            </div>
+          </div>
+        </SignedOut>
 
-        {/* Filters (moved into component) */}
-        <Filters
-          selectedType={selectedType}
-          selectedMonth={selectedMonth}
-          selectedCategory={selectedCategory}
-          monthOptions={monthOptions}
-          categoryOptions={categoryOptions}
-          onTypeChange={(val) => {
-            setSelectedType(val);
-            setSelectedCategory("All");
-          }}
-          onMonthChange={setSelectedMonth}
-          onCategoryChange={setSelectedCategory}
-        />
+        <SignedIn>
+          {/* NEW: show counts to confirm real data arrived */}
+          {!isLoading && !error && (
+            <div className="mb-4 rounded-lg border p-3 text-sm text-zinc-700 dark:text-zinc-300">
+              Loaded {transactions.length} transactions, {incomeCats.length} income categories, {expenseCats.length} expense categories.
+            </div>
+          )}
 
-        {/* Add Transaction (moved into component) */}
-        <TransactionForm
-          incomeCategories={incomeCategories}
-          expenseCategories={expenseCategories}
-          form={form}
-          setForm={setForm}
-          onAdd={addTransaction}
-        />
+          {isLoading && (
+            <div className="mb-4 rounded-lg border p-3 text-sm text-zinc-700 dark:text-zinc-300">
+              Loading data…
+            </div>
+          )}
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </div>
+          )}
 
-        {/* Transactions List (moved into component) */}
-        <TransactionList transactions={filtered} />
+          {/* Summary (moved into component) */}
+          <SummaryCards
+            totalIncome={totalIncome}
+            totalOutcome={totalOutcome}
+            balance={balance}
+            usagePercent={usagePercent}
+          />
+
+          {/* Filters (moved into component) */}
+          <Filters
+            selectedType={selectedType}
+            selectedMonth={selectedMonth}
+            selectedCategory={selectedCategory}
+            monthOptions={monthOptions}
+            categoryOptions={categoryOptions}
+            onTypeChange={(val) => {
+              setSelectedType(val);
+              setSelectedCategory("All");
+            }}
+            onMonthChange={setSelectedMonth}
+            onCategoryChange={setSelectedCategory}
+          />
+
+          {/* Add Transaction (moved into component) */}
+          <TransactionForm
+            incomeCategories={incomeCats}
+            expenseCategories={expenseCats}
+            form={form}
+            setForm={setForm}
+            onAdd={addTransaction}
+          />
+
+          {/* Transactions List (moved into component) */}
+          <TransactionList transactions={filtered} />
+        </SignedIn>
       </main>
     </div>
   );
-  // ... existing code ...
 }
